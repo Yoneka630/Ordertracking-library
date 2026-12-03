@@ -3,7 +3,7 @@
 <head data-page-node-id="tB8joMdTgw5XU4U8A6S7i2">
 <meta charset="utf-8" data-page-node-id="iTOrAHcHmC5x6FNHHjD886">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" data-page-node-id="Ja1BDKMDLVRzLRExrICqlT">
-<title>订单追踪台 · v1.5.3</title>
+<title>订单追踪台 · v1.5.6</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1677FF">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1499,6 +1499,12 @@ textarea#nlIn:focus{outline:none;background:var(--panel);box-shadow:0 0 0 3.5px 
 .pmdl{font-variant-numeric:tabular-nums}
 .punit{font-size:11px;margin-left:3px}
 /* 详情画廊：左侧主图 + 右侧缩略图条 */
+/* v1.5.5 · 同 SKU 产品图同步提示条（详情页画廊下方） */
+.skusync{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-2px 0 14px;padding:8px 10px;
+  border:1px dashed var(--line);border-radius:var(--radius);background:var(--fill-2);
+  font-size:12px;color:var(--muted)}
+.skusync b{color:var(--text)}
+.skusync .btn{margin-left:auto;flex:none}
 .pgallery{display:flex;gap:14px;margin-bottom:14px;align-items:flex-start}
 .pmain{width:240px;height:240px;border-radius:var(--radius);overflow:hidden;background:var(--fill-3);
   display:flex;align-items:center;justify-content:center;flex:0 0 auto}
@@ -2340,7 +2346,7 @@ tr.pnav-hl{animation:pnavhl 1.2s ease-out}
 <aside id="sidebar" data-page-node-id="mOHG7ZovWQTFY89nDh3RpA">
   <div class="sb-logo" data-page-node-id="CItXgwA9E43rFqjh1jkPjK">
     <div class="mark" data-page-node-id="UZtmztULGLZ5gKgPjaSoN0"><svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="sbMarkBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b86d6"/><stop offset="1" stop-color="#3d8f89"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="url(#sbMarkBg)"/><path d="M144 100 H252 L310 158 V322 A26 26 0 0 1 284 348 H144 A26 26 0 0 1 118 322 V126 A26 26 0 0 1 144 100 Z" fill="#ffffff"/><path d="M252 100 L310 158 L252 158 Z" fill="#cfe0f7"/><rect x="146" y="196" width="136" height="18" rx="9" fill="#d7e2f3"/><rect x="146" y="236" width="136" height="18" rx="9" fill="#d7e2f3"/><rect x="146" y="276" width="90" height="18" rx="9" fill="#d7e2f3"/><circle cx="396" cy="390" r="76" fill="#ffffff"/><path d="M362 390 L386 414 L430 362" fill="none" stroke="#3d8a5c" stroke-width="23" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-    <div class="sb-name" data-page-node-id="qJfiMtI7jd53xaMaRs2OfN"><div class="t" data-page-node-id="vxtJJYpJxW7saZcUyfaE3M" title="双击可重命名">订单追踪台</div><div class="s" data-page-node-id="ufakbTeCG3rPiVsiEX5UML">v1.5.3</div></div>
+    <div class="sb-name" data-page-node-id="qJfiMtI7jd53xaMaRs2OfN"><div class="t" data-page-node-id="vxtJJYpJxW7saZcUyfaE3M" title="双击可重命名">订单追踪台</div><div class="s" data-page-node-id="ufakbTeCG3rPiVsiEX5UML">v1.5.6</div></div>
     <button class="sb-ren" id="btnRename" type="button" title="重命名工作台" aria-label="重命名工作台"><svg class="li" aria-hidden="true" focusable="false"><use href="#li-edit"/></svg></button>
   </div>
   <nav class="sb-nav" id="sbNav" data-page-node-id="y58haCHcKQU8HJVk0gDYWN"></nav>
@@ -3643,6 +3649,59 @@ async function syncOrderMoNo(st, orderId){
   o.moNo = txt;
   await st.source.update('orders', orderId, { moNo: txt });
 }
+/* ---------- v1.5.4 · 排产单号 → 订单状态（前置态自动升为「已排产」） ----------
+   用户口径（三条硬约束，缺一不可）：
+     ① 有排产记录（排产单号非空）+ 当前是前置态「01 已签约」→ 自动置「02 已排产」；
+     ② 后置态（03 已完工待发货 / 04 已发货 / 05 已收款 / 06 已完结）一律不动 ——
+        已发货的单被强行退回「已排产」，会打乱交付与回款口径；
+     ③ 排产单号被清空**不**自动回退：误清字段就降级比漏升级更难救，只提示、由人工改。
+   ★ 唯一真源仍在订单（ORDER2PROD 派生排产状态），这里只补「有单号却还挂着已签约」这个缺口，
+     不引入第二份状态。
+   ★ 存量也归位（2026-12-01 确认）：载入时由 settleSchedMismatch 一次性批量修正，
+     只碰「01 + 有单号」这一种不一致，其余一律不动。
+   ★ 所有写 orders.status 的入口（订单表单 / 详情内联 / 批量修改 / 批量撤销）都要过这一关，
+     否则「01 + 有单号」这个不一致会从别的口子重新长出来。 */
+const SCHEDULED_ST = '02 已排产';
+/* 纯判断：要不要把 wantStatus 提升为已排产。null = 不改。
+   wantStatus 传「本次即将写入的状态」；不传则按当前已存状态判。 */
+function schedPromoteOf(st, orderId, wantStatus){
+  if(!st || !orderId) return null;
+  const o = (st.data.orders || []).find(x => x.id === orderId);
+  if(!o) return null;
+  const cur = wantStatus == null ? o.status : wantStatus;
+  if(stCode(cur) !== '01') return null;              /* ② 前置态之外一律不动 */
+  if(!orderProds(st, orderId).length) return null;   /* 没有排产记录就不升级 */
+  return { from: cur, to: SCHEDULED_ST };
+}
+/* 落库版：先改内存（界面立刻正确），再写数据源。返回 null | { from, to } */
+async function applySchedPromote(st, orderId, wantStatus){
+  const hit = schedPromoteOf(st, orderId, wantStatus);
+  if(!hit) return null;
+  if(!st.source || !st.source.capabilities || !st.source.capabilities.write) return null;
+  const o = (st.data.orders || []).find(x => x.id === orderId);
+  if(o) o.status = hit.to;
+  await st.source.update('orders', orderId, { status: hit.to });
+  return hit;
+}
+/* 载入时的存量归位（用户 2026-12-01 确认：旧账也要自动修，不能只在新写入时纠正）。
+   与 LEGACY_MAP 的状态迁移同类：只处理「01 已签约 + 有排产记录」这一种不一致，
+   没命中就零写入（幂等 —— 改完是 02，下一轮不可能再被选中）。
+   ★ 后置态一律不碰：已发货 / 已收款的单被改回已排产等于篡改交付记录。 */
+async function settleSchedMismatch(st){
+  const src = st && st.source;
+  if(!src || !src.capabilities || !src.capabilities.write) return 0;
+  const has = Object.create(null);
+  (st.data.production || []).forEach(p => { if(p && p.orderId) has[p.orderId] = 1; });
+  const hits = (st.data.orders || []).filter(o => stCode(o.status) === '01' && has[o.id]);
+  if(!hits.length) return 0;
+  let n = 0;
+  for(const o of hits){
+    o.status = SCHEDULED_ST;
+    try{ await src.update('orders', o.id, { status: SCHEDULED_ST }); n++; }catch(e){}
+  }
+  return n;
+}
+
 /* ---------- 签约未排产标记 ----------
    返回 '' | 'need'（已签约 01，还没有任何排产单号 —— 正常流程里该去排产了）
               | 'missing'（状态已推进到排产之后，却一条排产记录都没有 —— 数据缺失） */
@@ -5032,8 +5091,8 @@ const Chart = (() => {
    —— 单一事实来源：界面标题 / 侧栏 / 「系统版本」页全部取自 APP_VERSION。
    新增一个版本时只需改两处：APP_VERSION / APP_UPDATED，并在 CHANGELOG 头部插一条。
    ========================================================================== */
-const APP_VERSION = 'v1.5.3';
-const APP_UPDATED = '2026-11-14';
+const APP_VERSION = 'v1.5.6';
+const APP_UPDATED = '2026-12-02';
 let   APP_NAME    = '订单追踪台';
 /* v0.54：工作台名支持用户重命名 —— APP_NAME_DEFAULT 是出厂默认，真实名从 localStorage 读。
    ★ 用 let 而不是继续 const：改名后要能被 document.title / 侧栏 / 桌面通知 / 思源库说明
@@ -5060,7 +5119,26 @@ APP_NAME = nameRead();   /* 启动即用记住的名字（没改过 / 读不到 
 const APP_TAG     = '出口业务 · 世界地图（气泡 / 数据柱双形态）';
 
 const CHANGELOG = [
-  { v:'v1.5.3', date:'2026-11-14', cat:'填写框文字不再被上下裁切', cur:true, items:[
+  { v:'v1.5.6', date:'2026-12-02', cat:'同 SKU 产品图载入自动补齐 · 提示条可见性修复', cur:true, items:[
+    '★ <b>不用再一条条点「编辑 → 保存」</b>：v1.5.5 只在新保存时把图片同步到同 SKU 的另一边，库里早就存在的旧数据得逐条编辑一遍才会对齐。现在打开工作台就自动按 SKU 归组补齐，顶部提示「已同步 N 组同 SKU 产品图（M 条记录补齐）」。只补缺的图，已有图片顺序与主图一律不动；补齐后再打开零写入，不会每次开页都触发一次同步上传。',
+    '★ <b>详情页那个「同 SKU 另有 N 条记录」提示条和「合并现有图片」按钮，现在真的能看见了</b>：v1.5.5 上线版本里这段模板被误写成 `display:none`，功能全在、界面上就是不显示。已修掉，并补了专门断言锁住「模板不许带 display:none」「计算后的 display 不能是 none」「按钮必须可见」—— 光断言 DOM 存在已经不够了。',
+    '· <b>单条 SKU 与无 SKU 的记录不参与</b>：同 SKU 只有自己一条时不写库；SKU 为空的记录无法匹配，原样保留。',
+  ]},
+  { v:'v1.5.5', date:'2026-12-02', cat:'同 SKU 产品图互通 · 只补不删', cur:false, items:[
+    '★ <b>同一个 SKU，两边的产品图终于通了</b>：客户产品库传了 5 张，供应商产品库还空着，货明明是同一件 —— 现在只要 SKU 相同（去空格、忽略大小写），一边新增的图会自动补到另一边，存完就生效，不用手抄第二遍。',
+    '· <b>只补不删，主图不动</b>：已有图片和第一张主图的顺序一律不动，新图只追加到末尾。所以客户 A 的封面不会被客户 B 传的图顶掉。',
+    '· <b>删图不再误伤别人</b>：图片实体两边共用，以前删一张就当场删库，另一边的记录立刻裂图。现在按引用计数判断 —— 还有别处引用就只摘本记录的引用，实体留着。',
+    '· <b>存量旧账不静默改写</b>：详情页图片下方会说明「同 SKU 另有 N 条记录，其中 M 张图本记录还没有」，点「合并现有图片」才按并集补齐；不点就一直是原样。',
+    '· <b>匹配键只有 SKU</b>：不区分客户 / 供应商、不区分归属档案。同一个 SKU 挂在两家客户名下时也互为同组 —— 同货同图是需求，但删图按引用计数走，不会互相拆台。',
+  ]},
+  { v:'v1.5.4', date:'2026-12-01', cat:'有排产单号即「已排产」· 存量自动归位', cur:false, items:[
+    '★ <b>填了排产单号，订单状态自己跟上</b>：以前“排产单号”与“订单状态”是两个人各填各的 —— 单号进了「排产」表，状态还挂在「01 已签约」，看板上就是一笔明明已在车间跑的单被当成“没排产”。现在只要这单有了排产记录，状态自动置为「02 已排产」，与单号在同一次保存里生效。',
+    '· <b>后置态一律不碰</b>：已经是「已完工待发货 / 已发货 / 已收款 / 已完结」的单，补个单号也不会被退回已排产 —— 已发货的单被打回去等于篡改交付记录。',
+    '· <b>清掉单号不降级</b>：删掉最后一个排产记录时只提示“订单仍为已排产，若确实取消排产请手动改状态”—— 字段误清就整单降级，比漏升级更难救。',
+    '· <b>存量旧账自动归位</b>：打开工作台时，“已签约 + 有排产记录”的历史单一次性改成已排产并落库，顶部提示改了几笔；只处理这一种不一致，跑第二次零写入（幂等）。',
+    '· <b>五个写入入口一视同仁</b>：订单表单（新建 / 编辑）、排产页补录单号、详情面板改状态、批量修改、批量撤销 —— 全部走同一个判定函数，不存在“从这个口子能改出不一致状态”的漏洞。详情里把有单号的单改回「已签约」会被拦下并说明原因。',
+  ]},
+  { v:'v1.5.3', date:'2026-11-14', cat:'填写框文字不再被上下裁切', cur:false, items:[
     '★ <b>填写框里的字不再缺一截</b>：表单里几乎每个输入框 / 下拉框的文字都整体偏下 4~5px，下边缘贴着框底，短值（「外购」「祥福」「不挂起」）看着像被削掉一笔。根因是控件锁高 32px、上下又各留 8px 内距，可用文字区只剩 16px，而行高写死 20px —— 塞不进去的那 4px 就被裁掉了。',
     '· <b>修法只动垂直内距</b>：高度、行高、字号、左右内距全部保留，把上下内距归零，让文字在 32px 里自然居中。改完实测同一控件上留白 13px / 下留白 8px 变成上下各 9.5px（差 0.1px），一行里所有控件顶底对齐不变。',
     '· <b>全站扫过一遍</b>：15 个页面 + 13 个弹层（订单 / 客户 / 业务员 / 产品 / 供应商 / 排产 / 跟进 / 发货 / 回款 / 导入 / 筛选浮层）共 543 个文本控件，改前 244 个存在裁切风险，改后 0 个。',
@@ -9891,15 +9969,24 @@ async function bxRun(){
   await histForceMark('批量修改前（' + String(label).slice(0, 40) + '）');
   const btn = $('#bxRun'); if(btn){ btn.disabled = true; btn.textContent = '执行中…'; }
   const undoRows = rows.map(r => ({ id:r.o.id, field:r.field, old:r.ov }));
-  let n = 0, err = 0;
+  let n = 0, err = 0, promoted = 0;
   for(const r of rows){
-    try{ await st.source.update('orders', r.o.id, { [r.field]: r.nv }); n++; }catch(e){ err++; }
+    let nv = r.nv;
+    /* v1.5.4：批量把状态改成「已签约」时，已有排产单号的单同样置「已排产」——
+       批量入口不能成为绕过规则的后门。 */
+    if(r.field === 'status'){
+      const up = schedPromoteOf(st, r.o.id, nv);
+      if(up){ nv = up.to; promoted++; }
+    }
+    try{ await st.source.update('orders', r.o.id, { [r.field]: nv }); n++; }catch(e){ err++; }
   }
   batchUndo = { at: Date.now(), label, rows: undoRows };
   closeSheet();
   await reload();
   Store.set({});
-  toast(`已修改 ${n} 笔订单` + (err ? `（失败 ${err} 笔）` : '') + ' · 可点「↩ 撤销批量修改」回滚');
+  toast(`已修改 ${n} 笔订单`
+    + (promoted ? `（其中 ${promoted} 笔已有排产单号，状态置为「已排产」）` : '')
+    + (err ? `（失败 ${err} 笔）` : '') + ' · 可点「↩ 撤销批量修改」回滚');
 }
 async function bxUndo(){
   if(!batchUndo){ toast('没有可撤销的批量修改'); return; }
@@ -9907,7 +9994,13 @@ async function bxUndo(){
   if(!confirm(`撤销上一次批量修改？\n\n${u.label}\n将把 ${u.rows.length} 笔订单还原为修改前的值。`)) return;
   let n = 0, err = 0;
   for(const r of u.rows){
-    try{ await Store.state.source.update('orders', r.id, { [r.field]: r.old }); n++; }catch(e){ err++; }
+    let ov = r.old;
+    /* v1.5.4：撤销同样不能把「01 已签约 + 有排产单号」写回库 —— 规则是系统不变量，不是弹窗里的选项 */
+    if(r.field === 'status'){
+      const up = schedPromoteOf(Store.state, r.id, ov);
+      if(up) ov = up.to;
+    }
+    try{ await Store.state.source.update('orders', r.id, { [r.field]: ov }); n++; }catch(e){ err++; }
   }
   batchUndo = null;
   await reload();
@@ -12686,6 +12779,28 @@ function openProductSheet(id, kind){
         `<button class="pstrip-i${i === 0 ? ' on' : ''}" data-si="${i}"><img data-img="${esc(f)}" alt=""></button>`).join('')}</div>` : ''}
     </div>`;
 
+  /* v1.5.5 · 同 SKU 的另一边有几条、差几张图 —— 只提示，不动数据；
+     用户点「合并现有图片」才按并集补齐（存量数据不静默改写）。 */
+  const sibs = skuImgGroup(st, p.sku).filter(g => g.rec.id !== p.id);
+  const sibOnly = (() => {
+    const out = [];
+    sibs.forEach(g => (g.rec.images || []).forEach(id => {
+      if(id && imgs.indexOf(id) < 0 && out.indexOf(id) < 0) out.push(id);
+    }));
+    return out;
+  })();
+  const syncBar = !sibs.length ? '' : (() => {
+    /* 只列真有记录的类别 —— 「客户产品 0 · 供应商产品 2」这种零项是噪音 */
+    const custN = sibs.filter(g => g.res === 'custProducts').length;
+    const suppN = sibs.filter(g => g.res === 'supplierProducts').length;
+    const parts = [custN ? '客户产品 ' + custN : '', suppN ? '供应商产品 ' + suppN : ''].filter(Boolean).join(' · ');
+    return `<div class="skusync">
+      <span>同 SKU 另有 <b>${sibs.length}</b> 条记录（${parts}）${sibOnly.length ? `，其中 <b>${sibOnly.length}</b> 张图本记录还没有` : '，产品图已一致'}</span>
+      <span class="muted">新增图片会自动补过去，不覆盖已有图片</span>
+      ${(sibOnly.length || imgs.length) ? '<button class="btn sm" id="psSkuMerge">合并现有图片</button>' : ''}
+    </div>`;
+  })();
+
   /* v1.3.9 · 基础信息改成「先列数据、再两两成行」：客户产品多一个「成本」，
      若还在模板里手写 4 个 .frow，加一格就得重排后面所有行、供应商那边还会留个空档。
      现在按数组顺序两列一行，两种产品各自紧密排列，缺项的（供应商没成本）自然流过去。 */
@@ -12720,6 +12835,7 @@ function openProductSheet(id, kind){
       <button class="close" data-close><svg class="li" aria-hidden="true" focusable="false"><use href="#li-close"/></svg></button></div>
     <div class="bd">
       ${gallery}
+      ${syncBar}
       <div class="card" style="margin-bottom:var(--card-gap)"><div class="hd"><h3>基础信息</h3>
         ${infoI('「订购状态更新时间」由系统维护：状态一变就自动记下当天，不需要手填。')}</div>
         <div class="bd">
@@ -12756,6 +12872,16 @@ function openProductSheet(id, kind){
   });
   const sp = $('#sheet [data-open-sp]');
   if(sp) sp.onclick = () => { PN = null; closeSheet(); openProductSheet(sp.dataset.openSp, 'supp'); };
+  /* v1.5.5 · 手动合并：存量「同 SKU 但两边图不一样」的记录，点了才补齐 */
+  const mg = $('#psSkuMerge');
+  if(mg) mg.onclick = async () => {
+    if(!window.confirm('把同 SKU 的记录互相补齐产品图？\n只追加缺的图，已有图片和主图顺序都不动。')) return;
+    const r = await mergeSkuImages(Store.state, p.sku);
+    await reload();
+    openProductSheet(id, kind);
+    toast(r.records ? '已补齐 ' + r.records + ' 条记录的产品图（整组共 ' + r.images + ' 张）'
+                    : '这些记录的产品图本来就一致');
+  };
   const pkBox = $('#psPkBox');
   if(pkBox) pkBox.onclick = e => {
     const t = e.target, i = t.dataset && t.dataset.i;
@@ -12764,6 +12890,138 @@ function openProductSheet(id, kind){
     if(t.classList.contains('psPkPrev')) pkPreviewInto(m, $('#psPkPrev'));
     else if(t.classList.contains('psPkDown')) downloadFile(m);
   };
+}
+
+/* ==========================================================================
+   v1.5.5 · 同 SKU 产品图互通（客户产品库 ↔ 供应商产品库）
+   --------------------------------------------------------------------------
+   同一个 SKU 在两边各有一条记录，货是同一件，产品图却各传各的：客户产品库传了
+   5 张，供应商产品库还是空的 —— 报价、对工厂核对时就得来回翻两个库。
+   图片实体本来就共用 FileStore（记录里只存一串文件 id），所以「同步」不需要复制
+   文件，写入时把缺的 id 补过去就行。
+
+   三条规则（2026-12-02 与用户确认）：
+     ① 只补不删：已有图片与主图顺序一律不动，新图只追加到末尾；
+     ② 同 SKU 全组：不分客户 / 供应商、不分归属档案，sku 归一化后相等即为同组；
+     ③ 存量不动：载入不改旧数据，详情页给「合并现有图片」手动入口，点了才执行。
+
+   ⚠ 匹配键只有 sku 字符串这一个，不问归属 —— 同货同图是需求。但删图必须按引用
+     计数走，否则 A 客户删一张图，B 客户和供应商那边立刻裂图（见 fileRefCount）。
+   ========================================================================== */
+const SKU_IMG_RES = ['custProducts', 'supplierProducts'];
+const SKU_IMG_LABEL = { custProducts:'客户产品', supplierProducts:'供应商产品' };
+function skuKey(s){ return String(s == null ? '' : s).trim().toUpperCase(); }
+/* 同 SKU 的全部记录 [{ res, rec }]，顺序固定：客户产品库在前 */
+function skuImgGroup(st, sku){
+  const k = skuKey(sku);
+  if(!k) return [];
+  const out = [];
+  SKU_IMG_RES.forEach(res => (st.data[res] || []).forEach(rec => {
+    if(skuKey(rec.sku) === k) out.push({ res, rec });
+  }));
+  return out;
+}
+/* 整组图片并集（保序去重），「合并现有图片」用 */
+function skuImgUnion(st, sku){
+  const out = [];
+  skuImgGroup(st, sku).forEach(({ rec }) => (rec.images || []).forEach(id => {
+    if(id && out.indexOf(id) < 0) out.push(id);
+  }));
+  return out;
+}
+/* 刚保存的那条把图补给它同 SKU 的记录。
+   ★ selfImages 要显式传进来：数据源适配器只写它自己的库，Store.state.data 里
+     这条记录还是旧的 —— 从这里回头去读 self，读到的是「还没加图」的版本。 */
+async function propagateSkuImages(st, sku, selfId, selfImages){
+  const mine = (selfImages || []).filter(Boolean);
+  if(!mine.length) return { records:0, images:0 };
+  let n = 0;
+  for(const g of skuImgGroup(st, sku)){
+    if(g.rec.id === selfId) continue;
+    const own = (g.rec.images || []).filter(Boolean);
+    const missing = mine.filter(id => own.indexOf(id) < 0);
+    if(!missing.length) continue;
+    const next = own.concat(missing);          /* 只在末尾补，不动已有顺序与主图 */
+    g.rec.images = next;                       /* 先改内存：列表与详情立刻正确 */
+    await st.source.update(g.res, g.rec.id, { images: next });
+    n++;
+  }
+  return { records:n, images: mine.length };
+}
+/* 手动合并：整组按并集补齐。存量数据只在用户点按钮时才动 */
+async function mergeSkuImages(st, sku){
+  const union = skuImgUnion(st, sku);
+  if(!union.length) return { records:0, images:0 };
+  let n = 0;
+  for(const g of skuImgGroup(st, sku)){
+    const own = (g.rec.images || []).filter(Boolean);
+    const missing = union.filter(id => own.indexOf(id) < 0);
+    if(!missing.length) continue;
+    const next = own.concat(missing);
+    g.rec.images = next;
+    await st.source.update(g.res, g.rec.id, { images: next });
+    n++;
+  }
+  return { records:n, images: union.length };
+}
+/* v1.5.6 · 载入时全库同 SKU 图片归位（用户 2026-12-02 确认：不想逐条编辑再保存）。
+   为什么必须放载入：存量里同 SKU 的两边图片早就各存各的，只要用户不去点「编辑 → 保存」，
+   传播永远不触发 —— 详情页那个手动合并按钮解决不了「我库里有几十组都还没对齐」。
+   语义与 mergeSkuImages 完全一致（并集 / 只补不删 / 不动已有顺序与主图），区别只是一次遍历全部组。
+   ★ 幂等：补齐后再算 missing 必然为空，第二次载入零写入。
+   ★ 单条组直接跳过：没有兄弟就谈不上「对齐」，也避免只因为 images 顺序不同就白写一次库。 */
+async function settleSkuImages(st){
+  const src = st && st.source;
+  if(!src || !src.capabilities || !src.capabilities.write) return { groups:0, records:0 };
+  const buckets = Object.create(null);
+  SKU_IMG_RES.forEach(res => (st.data[res] || []).forEach(rec => {
+    const k = skuKey(rec && rec.sku);
+    if(!k) return;                                  /* 没 SKU 的记录无法匹配，不参与 */
+    (buckets[k] || (buckets[k] = [])).push({ res, rec });
+  }));
+  let groups = 0, records = 0;
+  for(const k of Object.keys(buckets)){
+    const group = buckets[k];
+    if(group.length < 2) continue;
+    const union = [];
+    group.forEach(({ rec }) => (rec.images || []).forEach(id => {
+      if(id && union.indexOf(id) < 0) union.push(id);
+    }));
+    if(!union.length) continue;
+    let touched = 0;
+    for(const g of group){
+      const own = (g.rec.images || []).filter(Boolean);
+      const missing = union.filter(id => own.indexOf(id) < 0);
+      if(!missing.length) continue;
+      const next = own.concat(missing);
+      g.rec.images = next;                          /* 先改内存：列表与详情立刻正确 */
+      try{ await src.update(g.res, g.rec.id, { images: next }); records++; touched++; }catch(e){}
+    }
+    if(touched) groups++;
+  }
+  return { groups, records };
+}
+/* 一个文件还被几处引用（产品图 / 包装文件 / 订单附件 / 回收站里的旧记录都算）。
+   删图前必须问一遍：还在别处用着就只摘引用、不删实体，否则对方记录裂图。
+   skip={res,id} 指向「正在保存、图已被摘掉」的那条 —— 它在内存里还是旧值。 */
+function fileRefCount(data, fid, skip){
+  if(!fid) return 0;
+  let n = 0;
+  const walk = v => {
+    if(v == null) return;
+    if(typeof v === 'string'){ if(v === fid) n++; return; }
+    if(Array.isArray(v)){ for(const x of v) walk(x); return; }
+    if(typeof v === 'object') for(const k in v) if(Object.prototype.hasOwnProperty.call(v, k)) walk(v[k]);
+  };
+  Object.keys(data || {}).forEach(res => {
+    const rows = data[res];
+    if(!Array.isArray(rows)){ walk(rows); return; }
+    rows.forEach(rec => {
+      if(skip && rec && rec.id === skip.id && res === skip.res) return;
+      walk(rec);
+    });
+  });
+  return n;
 }
 
 /* ---------- 表单：产品图 / 包装文件两个自定义块 ---------- */
@@ -13151,11 +13409,26 @@ function openProductForm(id, kind, preset){
         payload.createdAt = fmt(today());
         await src.create(C.res, payload);
       }
-      /* 保存成功才真正删掉被移除的图 / 文件 */
-      for(const fid of (FORM.orphans || [])){ try{ await FileStore.del(fid); }catch(e){} }
+      /* ★ 编辑分支的 payload 里没有 id，必须自己兜住 —— 漏了会把「自己」当成同组
+         邻居再补一遍，引用计数也就排除不掉自己，图永远删不掉。 */
+      const recId = id || payload.id;
+      /* v1.5.5：同 SKU 的另一边（客户 ↔ 供应商）自动补上这次新增的图。
+         ★ 顺序要紧：必须先补、后删孤儿文件 —— 补过去之后这些图有了新引用，
+           下面的引用计数才会把它们留住。 */
+      const sync = await propagateSkuImages(st, payload.sku, recId, payload.images);
+      /* 保存成功才真正删掉被移除的图 / 文件；还被别处引用就不删实体，只摘本记录的引用 */
+      let kept = 0;
+      for(const fid of (FORM.orphans || [])){
+        try{
+          if(fileRefCount(st.data, fid, { res:C.res, id:recId }) > 0){ kept++; continue; }
+          await FileStore.del(fid);
+        }catch(e){}
+      }
       FORM.orphans = []; FORM.pendingNew = [];
       toast(C.label + '已' + (id ? '更新' : '新增') + '：' + sku
-        + (p && oldSt && oldSt !== nextSt ? '（状态 ' + oldSt + ' → ' + nextSt + '）' : ''));
+        + (p && oldSt && oldSt !== nextSt ? '（状态 ' + oldSt + ' → ' + nextSt + '）' : '')
+        + (sync.records ? ' · 同 SKU 另有 ' + sync.records + ' 条已补图' : '')
+        + (kept ? ' · ' + kept + ' 张图仍被别处引用，已保留' : ''));
       return true;
     }
   });
@@ -13937,12 +14210,15 @@ function openProdForm(orderId, prodId, backTo){
       }
       closeSheet(); await reload();
       await syncOrderMoNo(st, orderId);      /* v0.43：回写订单上的派生快照 */
+      /* v1.5.4：补录排产单号 = 这单已经排产了 —— 订单若还挂在「已签约」直接推到「已排产」 */
+      const up = await applySchedPromote(st, orderId);
       if(backTo === 'prod' && keepId) openProdSheet(keepId);
       else openOrder(orderId);
       /* 保存后没「同步动作」可报，直接把跟随来的结果告诉用户 ——
          用户上一版最关心的就是「订单已排产、排产还是待排产」，这里当场给答案。 */
       const after = prodStatusOf({ orderId }, Store.state);
       toast((editing ? '排产记录已更新：' : '已新增排产记录：') + moNo
+        + (up ? ' · 订单状态已自动置为「已排产」' : '')
         + '（状态跟随订单：' + after + ' ' + prodPct({ orderId }, Store.state) + '%）');
       return false;
     }
@@ -13954,7 +14230,13 @@ async function deleteProd(orderId, prodId){
   closeSheet(); await reload();
   await syncOrderMoNo(Store.state, orderId);   /* v0.43：单号没了，快照跟着更新 */
   openOrder(orderId);
-  toast('排产记录已移入回收站');
+  /* v1.5.4 · 规则③：删掉最后一个单号**不**自动把状态打回「已签约」——
+     字段误删就整单降级，比漏升级更难救。只提示，改状态由人工决定。 */
+  const left = orderProds(Store.state, orderId).length;
+  const ord = (Store.state.data.orders || []).find(x => x.id === orderId);
+  const tip = (!left && ord && stCode(ord.status) === '02')
+    ? '；订单仍为「已排产」，若确实取消排产请到订单详情手动改状态' : '';
+  toast('排产记录已移入回收站' + tip);
 }
 
 /* ---------- v0.43 · 排产单号独立详情面板 ----------
@@ -16365,8 +16647,11 @@ async function saveOrderForm(){
     const res = await runOrderMoNos(st, plan);
     await cleanupFiles(f); closeSheet(); await reload();
     await syncOrderMoNo(st, f.id);
+    /* v1.5.4：排产单号非空但状态还停在「已签约」→ 自动置「已排产」（后置态不动） */
+    const up = await applySchedPromote(st, f.id);
     toast('订单已更新：' + payload.orderNo
-      + (res.added || res.removed ? `（排产单号 +${res.added} / −${res.removed}）` : ''));
+      + (res.added || res.removed ? `（排产单号 +${res.added} / −${res.removed}）` : '')
+      + (up ? ' · 已有排产单号，状态自动置为「已排产」' : ''));
     return;
   }
   if(!payload.orderNo){
@@ -16380,10 +16665,13 @@ async function saveOrderForm(){
   await cleanupFiles(f); closeSheet(); await reload();
   await syncOrderMoNo(st, id);
   LAST_CUR = payload.currency;            /* v1.0.7：下一张新单默认沿用这次的币种 */
+  /* v1.5.4：新建时状态选「已签约」但填了排产单号 → 按单号置「已排产」 */
+  const up0 = await applySchedPromote(st, id);
   const bal = balanceOf(payload);
   toast('订单已创建：' + payload.orderNo
     + (dep > 0 ? `（订金 ${money(dep, payload.currency)} / 尾款 ${money(bal, payload.currency)}）` : '（无订金）')
-    + (res0.added ? ` · 已建 ${res0.added} 条排产记录` : ''));
+    + (res0.added ? ` · 已建 ${res0.added} 条排产记录` : '')
+    + (up0 ? ' · 状态已置为「已排产」' : ''));
 }
 async function saveResourceForm(f){
   const errs = validateForm(f.fields, f.values);
@@ -16443,9 +16731,17 @@ function openOrder(id){
      面板用 div 网格、不放 <table>；不改 #sheet / .hd / .bd / [data-close] / --sheet-w 契约。 */
   const refresh = async (k, v) => {
     if(!canEdit || !k) return;
+    /* v1.5.4：详情里把状态退回「已签约」时，若这单已有排产单号 → 仍置「已排产」并说明原因。
+       否则用户会在详情里改出「已签约 + 有单号」这个本版本要消灭的状态。 */
+    let note = '';
+    if(k === 'status'){
+      const up = schedPromoteOf(st, id, v);
+      if(up){ v = up.to; note = '该订单已有排产单号，状态不能停在「已签约」—— 已保持「已排产」'; }
+    }
     await st.source.update('orders', id, { [k]: v });
     await reload();
     openOrder(id);
+    if(note) toast(note);
   };
   const row  = (label, inner) => '<div class="pp-row"><span class="pp-k">' + label + '</span><span class="pp-v">' + inner + '</span></div>';
   /* v1.0.7 · money=true 时给输入框套上币种前缀（符号随 currency 下拉实时变，
@@ -17749,8 +18045,18 @@ async function reload(){
     for(const n of Object.keys(SCHEMA)){ out[n] = await src.list(n).catch(() => []); }
     await applyAutoLevels(out, src);   /* v0.13：每次载入按销售额占比自动重算客户等级 A/B/C */
     Store.setData(out);
+    /* v1.5.4：载入时把「已签约 + 有排产单号」的存量单一次性归位（不改后置态，幂等） */
+    let fixed = 0;
+    try{ fixed = await settleSchedMismatch(st); }catch(e){}
+    /* v1.5.6：同 SKU 的客户产品 / 供应商产品图片一次性对齐（只补不删，幂等） */
+    let imgFix = { groups:0, records:0 };
+    try{ imgFix = await settleSkuImages(st); }catch(e){}
     Store.set({ loading:false, error:null });
     initGlobalFilter();
+    const notes = [];
+    if(fixed) notes.push('已按排产单号归位 ' + fixed + ' 笔订单状态：已签约 → 已排产');
+    if(imgFix.groups) notes.push('已同步 ' + imgFix.groups + ' 组同 SKU 产品图（' + imgFix.records + ' 条记录补齐）');
+    if(notes.length) toast(notes.join(' · '));
   }catch(e){
     Store.set({ loading:false, error:e.message });
     toast('数据源载入失败：' + e.message);
@@ -18503,6 +18809,10 @@ window.OT = {
   openFollowupForm, openShipmentForm, deleteShipment, openProdForm, deleteProd, PROD_STATUS, exportOrders, askNotify, fireDesktopAlerts, clearData,
   /* v0.65：排产状态由订单状态派生（唯一真源）—— 下面四个是回归断言的主要入口 */
   ORDER2PROD, planOrderMoNos, runOrderMoNos, prodOrderOf, prodStatusOf, prodStateOf, prodStateTagHTML, migrateProdRows,
+  /* v1.5.4 · 排产单号 → 订单状态（前置态自动升「已排产」）—— 回归断言直接调 */
+  SCHEDULED_ST, schedPromoteOf, applySchedPromote, settleSchedMismatch,
+  /* v1.5.5 · 同 SKU 产品图互通（客户产品库 ↔ 供应商产品库）—— 回归断言直接调 */
+  SKU_IMG_RES, SKU_IMG_LABEL, skuKey, skuImgGroup, skuImgUnion, propagateSkuImages, mergeSkuImages, settleSkuImages, fileRefCount,
   /* v0.43 · 排产单号（一订单 → N 单号，唯一来源 = production 表） */
   splitMoNos, orderProds, orderMoNos, orderMoNoText, moNoOwner, dupMoNos, syncOrderMoNo,
   orderPlanFlag, orderPlanTagHTML, orderPlanFlags,
